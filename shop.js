@@ -171,26 +171,89 @@
   $('overlay').onclick = closeF;
 
   /* ---------- cart ---------- */
+  const WA = '923484634773';
   let cart = {};
   try { cart = JSON.parse(localStorage.getItem('pp_cart') || '{}'); } catch (e) { cart = {}; }
-  const count = () => Object.values(cart).reduce((a, b) => a + b, 0);
-  function paintCart() {
-    const el = $('cartCount'); const n = count();
-    el.textContent = n; el.classList.toggle('show', n > 0);
-  }
+  const save = () => { try { localStorage.setItem('pp_cart', JSON.stringify(cart)); } catch (e) {} };
+  const items = () => Object.keys(cart).map((id) => ({ p: PRODUCTS.find((x) => x.id === +id), q: cart[id] })).filter((x) => x.p && x.q > 0);
+  const count = () => items().reduce((a, x) => a + x.q, 0);
+  const total = () => items().reduce((a, x) => a + x.p.price * x.q, 0);
+
   let tt;
   function toast(msg) {
     const t = $('toast'); t.innerHTML = ico('check') + '<span>' + msg + '</span>'; t.classList.add('show');
     clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2200);
   }
+
+  function paintCart() {
+    const n = count(), el = $('cartCount');
+    el.textContent = n; el.classList.toggle('show', n > 0);
+    $('cdCount').textContent = n ? '(' + n + ')' : '';
+    $('cdTotal').textContent = money(total());
+    const list = items();
+    $('cdBody').innerHTML = list.length ? list.map(({ p, q }) =>
+      '<div class="ci">' +
+        '<img src="images/shop/' + p.img + '" alt="">' +
+        '<div class="ci-info"><h4>' + p.name + '</h4><small>' + p.brief + '</small>' +
+          '<div class="ci-row"><div class="qty"><button type="button" data-q="-" data-id="' + p.id + '" aria-label="Decrease">−</button><span>' + q + '</span><button type="button" data-q="+" data-id="' + p.id + '" aria-label="Increase">+</button></div>' +
+          '<b>' + money(p.price * q) + '</b></div></div>' +
+        '<button type="button" class="ci-rm" data-rm="' + p.id + '" aria-label="Remove ' + p.name + '">' + ico('x') + '</button>' +
+      '</div>').join('')
+      : '<div class="cd-empty">' + ico('cart') + '<h3>Your cart is empty</h3><p>Add some products to get started.</p><button type="button" class="btn btn-primary" id="keepShopping">Continue shopping</button></div>';
+    $('orderForm').classList.toggle('off', !list.length);
+  }
+
+  function openCart() { $('cartDrawer').classList.add('open'); $('cartDrawer').setAttribute('aria-hidden', 'false'); $('cartOverlay').classList.add('show'); document.body.classList.add('lock'); }
+  function closeCart() { $('cartDrawer').classList.remove('open'); $('cartDrawer').setAttribute('aria-hidden', 'true'); $('cartOverlay').classList.remove('show'); document.body.classList.remove('lock'); }
+
   function addToCart(id, btn) {
     const p = PRODUCTS.find((x) => x.id === id);
-    cart[id] = (cart[id] || 0) + 1;
-    try { localStorage.setItem('pp_cart', JSON.stringify(cart)); } catch (e) {}
-    paintCart();
+    cart[id] = (cart[id] || 0) + 1; save(); paintCart();
     toast(p.name + ' added to cart');
     btn.classList.add('done'); setTimeout(() => btn.classList.remove('done'), 700);
   }
+
+  document.addEventListener('click', (e) => {
+    const cb = e.target.closest('.cart-btn');
+    if (cb) { e.preventDefault(); openCart(); return; }
+    const q = e.target.closest('[data-q]');
+    if (q) {
+      const id = q.dataset.id; cart[id] = (cart[id] || 0) + (q.dataset.q === '+' ? 1 : -1);
+      if (cart[id] <= 0) delete cart[id];
+      save(); paintCart(); return;
+    }
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { delete cart[rm.dataset.rm]; save(); paintCart(); return; }
+    if (e.target.closest('#keepShopping')) closeCart();
+  });
+  $('closeCart').onclick = closeCart;
+  $('cartOverlay').onclick = closeCart;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeCart(); closeF(); } });
+  $('cdClear').onclick = () => { cart = {}; save(); paintCart(); };
+
+  // remember customer details
+  try {
+    const d = JSON.parse(localStorage.getItem('pp_cust') || '{}');
+    $('oName').value = d.name || ''; $('oPhone').value = d.phone || ''; $('oAddr').value = d.addr || '';
+  } catch (e) {}
+
+  $('orderForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('oName').value.trim(), phone = $('oPhone').value.trim(), addr = $('oAddr').value.trim();
+    const err = $('cdErr'); err.hidden = true;
+    if (!name) { err.textContent = 'Please enter your name.'; err.hidden = false; $('oName').focus(); return; }
+    if (phone.replace(/\D/g, '').length < 10) { err.textContent = 'Please enter a valid phone number.'; err.hidden = false; $('oPhone').focus(); return; }
+    const list = items(); if (!list.length) return;
+    try { localStorage.setItem('pp_cust', JSON.stringify({ name: name, phone: phone, addr: addr })); } catch (x) {}
+
+    let msg = '*New Order — Pet Palace*\n\n';
+    list.forEach((x, i) => { msg += (i + 1) + '. ' + x.p.name + ' (' + x.p.brief + ')\n    ' + x.q + ' × ' + money(x.p.price) + ' = ' + money(x.p.price * x.q) + '\n'; });
+    msg += '\n*Total: ' + money(total()) + '*\n\n*Name:* ' + name + '\n*Phone:* ' + phone;
+    if (addr) msg += '\n*Address:* ' + addr;
+    const url = 'https://wa.me/' + WA + '?text=' + encodeURIComponent(msg);
+    window.open(url, '_blank', 'noopener');
+    toast('Opening WhatsApp…');
+  });
 
   paintCart();
   render();
